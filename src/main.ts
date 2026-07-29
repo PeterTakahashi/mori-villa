@@ -159,7 +159,11 @@ function onResize(): void {
 }
 window.addEventListener("resize", onResize);
 
-canvas.addEventListener("pointerdown", () => overlay.hideHint(), { once: true });
+canvas.addEventListener("pointerdown", () => {
+  overlay.hideHint();
+  // Reaching for the model means you want to see it, not read the card.
+  overlay.collapseCard();
+});
 canvas.addEventListener("wheel", () => overlay.hideHint(), { once: true, passive: true });
 
 /* ---------- go ------------------------------------------------------ */

@@ -174,6 +174,54 @@ body {
   pointer-events: auto;
   transition: opacity 0.8s var(--ease), transform 0.8s var(--ease);
 }
+/* Collapsed handle. Hidden on desktop, where there is room for the whole card
+   beside the model; on a phone the card covers the thing it is describing, so
+   it starts collapsed to this one row. */
+.card-handle {
+  display: none;
+  width: 100%;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0 0;
+  cursor: pointer;
+  text-align: left;
+}
+.card-handle-name {
+  font-family: var(--serif);
+  font-size: 15px;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+}
+.card-handle-price {
+  margin-left: auto;
+  font-family: var(--serif);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  color: var(--ink-dim);
+}
+.card-handle-chevron {
+  width: 9px;
+  height: 9px;
+  border-right: 1px solid var(--ink-dim);
+  border-bottom: 1px solid var(--ink-dim);
+  transform: rotate(-135deg);
+  transition: transform 0.35s var(--ease);
+  flex: none;
+  margin-bottom: 2px;
+}
+.card.collapsed .card-handle-chevron {
+  transform: rotate(45deg);
+  margin-bottom: -3px;
+}
+.card-body-wrap {
+  transition: opacity 0.35s var(--ease);
+}
+
 .card-eyebrow {
   font-size: 8.5px;
   letter-spacing: 0.28em;
@@ -327,14 +375,30 @@ body {
     padding: 18px;
   }
   .card {
-    left: 18px;
-    right: 18px;
-    bottom: 76px;
+    left: 12px;
+    right: 12px;
+    bottom: 64px;
     width: auto;
-    padding: 20px;
+    padding: 14px 16px;
+    max-height: calc(100vh - 150px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .card-handle {
+    display: flex;
+  }
+  /* Collapsed: the handle row only, so the model is visible. */
+  .card.collapsed {
+    overflow: hidden;
+  }
+  .card.collapsed .card-body-wrap {
+    display: none;
+  }
+  .card-body-wrap {
+    padding-top: 16px;
   }
   .card-title {
-    font-size: 22px;
+    font-size: 21px;
   }
   .card-body {
     display: none;
@@ -342,16 +406,30 @@ body {
   .tour {
     right: 0;
     left: 0;
-    bottom: 18px;
+    bottom: 14px;
     flex-direction: row;
-    justify-content: center;
-    gap: 4px;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 2px;
     overflow-x: auto;
+    scrollbar-width: none;
     padding: 0 12px;
   }
+  .tour::-webkit-scrollbar {
+    display: none;
+  }
   .tour button {
-    padding: 8px 10px;
-    font-size: 8.5px;
+    padding: 9px 12px;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    /* the labels are Japanese: without this they break mid-word into two
+       cramped lines instead of scrolling */
+    white-space: nowrap;
+    flex: none;
+    border-radius: 999px;
+  }
+  .tour button[aria-current="true"] {
+    background: rgba(244, 241, 236, 0.1);
   }
   .tour button::after {
     display: none;

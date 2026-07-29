@@ -7,6 +7,8 @@ export interface Overlay {
   setView(index: number): void;
   setPreset(id: string): void;
   setCinema(on: boolean): void;
+  /** Fold the property card back to one row (mobile only). */
+  collapseCard(): void;
   hideHint(): void;
 }
 
@@ -46,6 +48,21 @@ export function createOverlay(handlers: {
     cta.disabled = true;
   });
 
+  // On a phone the card covers most of the view, so it starts as a single
+  // row and opens on tap. On desktop there is room beside the model and the
+  // handle is hidden entirely.
+  const card = document.getElementById("card")!;
+  const handle = document.getElementById("card-handle") as HTMLButtonElement;
+  const narrow = window.matchMedia("(max-width: 860px)");
+
+  const setCollapsed = (collapsed: boolean) => {
+    card.classList.toggle("collapsed", collapsed);
+    handle.setAttribute("aria-expanded", String(!collapsed));
+  };
+  setCollapsed(narrow.matches);
+  narrow.addEventListener("change", (e) => setCollapsed(e.matches));
+  handle.addEventListener("click", () => setCollapsed(!card.classList.contains("collapsed")));
+
   return {
     setProgress(v) {
       bar.style.width = `${Math.round(v * 100)}%`;
@@ -63,6 +80,9 @@ export function createOverlay(handlers: {
     },
     setCinema(on) {
       ui.classList.toggle("cinema", on);
+    },
+    collapseCard() {
+      if (narrow.matches) setCollapsed(true);
     },
     hideHint() {
       hint.classList.add("hide");
