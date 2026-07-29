@@ -1,0 +1,13 @@
+# The web build only needs src/, index.html and the Vite config. Everything
+# below is either multi-gigabyte render output or the Blender pipeline, and
+# uploading it would make every deploy take minutes.
+assets/
+frames/
+shots/
+blender/
+scripts/
+node_modules/
+dist/
+*.blend
+*.blend1
+__pycache__/

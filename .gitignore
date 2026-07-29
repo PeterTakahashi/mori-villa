@@ -26,3 +26,5 @@ dist/
 __pycache__/
 *.pyc
 .vite/
+.vercel
+.env*
