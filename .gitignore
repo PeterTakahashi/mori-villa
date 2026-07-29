@@ -1,0 +1,28 @@
+# --- licensed third-party assets -----------------------------------------
+# None of this is ours to redistribute. The Envato models and audio are
+# subscription-licensed; Poly Haven is CC0 but bulky. scripts/fetch_polyhaven.py
+# and ATTRIBUTION.md are enough to reassemble the set — see CLAUDE.md.
+assets/
+
+# --- render output --------------------------------------------------------
+# 360 x 1080p PNG, about 1 GB
+frames/
+shots/blender/
+shots/*.png
+# the CRF 17 master is ~90 MB; the compact copy is committed instead
+shots/mori.mp4
+shots/mori_ai.mp4
+# seed frames: keep the JPEGs, the PNGs regenerate from frames/
+shots/i2v/**/*.png
+
+# --- build ----------------------------------------------------------------
+node_modules/
+dist/
+*.blend
+*.blend1
+
+# --- os / editor ----------------------------------------------------------
+.DS_Store
+__pycache__/
+*.pyc
+.vite/

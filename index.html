@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>MORI — A Villa in the Forest</title>
+    <meta name="description" content="北軽井沢の森に浮かぶ一棟の別荘。着工前の全体像を、3Dで。" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <div id="loader">
+      <div class="loader-inner">
+        <div class="loader-mark">MORI</div>
+        <div class="loader-bar"><i></i></div>
+        <div class="loader-note">建築中のヴィラを読み込んでいます</div>
+      </div>
+    </div>
+
+    <main id="ui" aria-hidden="false">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">MORI</span>
+          <span class="brand-sub">A VILLA IN THE FOREST</span>
+        </div>
+        <nav class="hours" id="hours" aria-label="時間帯"></nav>
+      </header>
+
+      <section class="card" id="card">
+        <div class="card-eyebrow">KITAKARUIZAWA, JAPAN — 完成予想</div>
+        <h1 class="card-title">森に浮かぶ、<br />一枚の床。</h1>
+        <p class="card-body">
+          細い鉄柱が支える 22m の床が、地面から 3.6m 浮かぶ。四周をまわる 360°
+          のデッキ、9m のインフィニティプール、そして森だけを映すガラス。
+        </p>
+        <dl class="specs">
+          <div><dt>延床</dt><dd>147 m²</dd></div>
+          <div><dt>デッキ</dt><dd>196 m²</dd></div>
+          <div><dt>寝室</dt><dd>2</dd></div>
+          <div><dt>竣工</dt><dd>2027 SPRING</dd></div>
+        </dl>
+        <div class="price">
+          <span class="price-label">1棟購入</span>
+          <span class="price-value">¥ 480,000,000<span class="price-unit">〜</span></span>
+        </div>
+        <button class="cta" id="cta">購入を相談する</button>
+      </section>
+
+      <nav class="tour" id="tour" aria-label="視点"></nav>
+
+      <div class="hint" id="hint">ドラッグで視点移動 / スクロールでズーム</div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

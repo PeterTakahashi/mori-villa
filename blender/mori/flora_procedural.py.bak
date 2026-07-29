@@ -1,0 +1,315 @@
+"""
+Vegetation.
+
+The forest is what decides whether the frame reads as a photograph or as a
+game asset, and the difference is geometry: real trees are thousands of small
+surfaces that self-shadow and scatter light, not a smooth cone. So every tree
+here is built branch by branch and twig by twig, then instanced — Cycles stores
+each prototype once and ray-traces the instances almost for free.
+
+Prototypes are modelled at their true height in metres and instanced with only
+±15% scale. Building at 1 unit and scaling up is the classic way to end up with
+two-metre pine needles.
+"""
+import math
+
+from . import mats
+from .build import MeshBuilder, instance, new_collection
+from .noise import Rng, terrain_height
+
+# Foliage cards: one quad, alpha-carved into needles or leaves by the shader.
+NEEDLE_CARD = (0.22, 0.15)    # metres along the branch, metres outward
+LEAF_CARD = (0.42, 0.42)
+
+
+# ------------------------------------------------------------------ trees
+
+
+def _conifer(seed: int, height: float, col):
+    """Spruce/fir at true scale: straight leader, whorls of drooping branches,
+    needle twigs along every branch."""
+    rng = Rng(seed)
+    wood = MeshBuilder()
+    foliage = MeshBuilder()
+
+    lean = rng.range(-0.012, 0.012), rng.range(-0.012, 0.012)
+    # A 20 m spruce is ~35 cm across the butt, not 70.
+    trunk_r = height * rng.range(0.0080, 0.0105)
+
+    def trunk_at(t):
+        return (lean[0] * t * t * height, lean[1] * t * t * height, t * height)
+
+    segs = 10
+    for i in range(segs):
+        t0, t1 = i / segs, (i + 1) / segs
+        r0 = trunk_r * (1 - t0) ** 1.35 + 0.012
+        r1 = trunk_r * (1 - t1) ** 1.35 + 0.012
+        wood.add_tube(trunk_at(t0), trunk_at(t1), r0, r1, 8)
+
+    crown_base = rng.range(0.12, 0.34)
+    spacing = rng.range(0.62, 0.85)
+    whorls = max(6, int((1 - crown_base) * height / spacing))
+    for w in range(whorls):
+        t = crown_base + (1 - crown_base) * (w / whorls)
+        span = (1 - (t - crown_base) / (1 - crown_base)) ** 0.8
+        length = height * (0.012 + rng.range(0.11, 0.19) * span)
+        droop = math.radians(rng.range(8, 30)) + (1 - span) * 0.45
+        n_branch = max(3, int(3 + 5 * span))
+        phase = rng() * math.tau
+        base = trunk_at(t)
+        for b in range(n_branch):
+            a = phase + math.tau * b / n_branch + rng.range(-0.22, 0.22)
+            ln = length * rng.range(0.75, 1.18)
+            tip = (
+                base[0] + math.cos(a) * ln,
+                base[1] + math.sin(a) * ln,
+                base[2] + ln * 0.26 - math.sin(droop) * ln * 0.95,
+            )
+            br = height * 0.0022 * span + 0.006
+            wood.add_tube(base, tip, br, br * 0.30, 5)
+            _needle_cards(foliage, base, tip, rng, span)
+
+    wood_obj = wood.to_object(f"conifer_wood_{seed}", mats.bark(), col)
+    fol_obj = foliage.to_object(f"conifer_needles_{seed}", mats.needles(), col)
+    for o in (wood_obj, fol_obj):
+        o.hide_render = True
+        o.hide_viewport = True
+    return wood_obj, fol_obj
+
+
+def _frame(direction):
+    """An orthonormal pair perpendicular to `direction`."""
+    dx, dy, dz = direction
+    ref = (0.0, 0.0, 1.0) if abs(dz) < 0.9 else (1.0, 0.0, 0.0)
+    ux = dy * ref[2] - dz * ref[1]
+    uy = dz * ref[0] - dx * ref[2]
+    uz = dx * ref[1] - dy * ref[0]
+    m = math.sqrt(ux * ux + uy * uy + uz * uz) or 1.0
+    u = (ux / m, uy / m, uz / m)
+    v = (dy * u[2] - dz * u[1], dz * u[0] - dx * u[2], dx * u[1] - dy * u[0])
+    return u, v
+
+
+def _needle_cards(mb, base, tip, rng, span):
+    """Cards straddling the branch, needles fanning outward from its axis."""
+    length = math.dist(base, tip)
+    if length < 0.05:
+        return
+    d = tuple((t - b) / length for b, t in zip(base, tip))
+    u, v = _frame(d)
+    card_l = NEEDLE_CARD[0] * (0.65 + 0.5 * span)
+    card_w = NEEDLE_CARD[1] * (0.6 + 0.55 * span)
+    steps = max(4, int(length / (card_l * 0.34)))
+    for i in range(steps):
+        t = (i + 0.5) / steps
+        p = tuple(b + (tp - b) * t for b, tp in zip(base, tip))
+        phase = rng() * math.tau
+        for k in range(5):
+            a = phase + math.tau * k / 5 + rng.range(-0.25, 0.25)
+            ca, sa = math.cos(a), math.sin(a)
+            out = (u[0] * ca + v[0] * sa, u[1] * ca + v[1] * sa, u[2] * ca + v[2] * sa)
+            hl = card_l * rng.range(0.8, 1.2) * 0.5
+            w = card_w * rng.range(0.75, 1.25)
+            p0 = tuple(p[j] - d[j] * hl for j in range(3))
+            p1 = tuple(p[j] + d[j] * hl for j in range(3))
+            p2 = tuple(p1[j] + out[j] * w for j in range(3))
+            p3 = tuple(p0[j] + out[j] * w for j in range(3))
+            mb.add_quad(p0, p1, p2, p3)
+
+
+def _broadleaf(seed: int, height: float, col, white_bark: bool):
+    """Birch or maple at true scale: forking trunk, open crown, quad leaves."""
+    rng = Rng(seed)
+    wood = MeshBuilder()
+    foliage = MeshBuilder()
+    trunk_r = height * rng.range(0.007, 0.011)
+
+    def limb(p0, direction, length, radius, depth):
+        p1 = (p0[0] + direction[0] * length,
+              p0[1] + direction[1] * length,
+              p0[2] + direction[2] * length)
+        wood.add_tube(p0, p1, radius, radius * 0.62, 6)
+        if depth == 0 or radius < 0.020:
+            _leaf_cards(foliage, p1, rng, radius=height * 0.075)
+            return
+        for _ in range(2 if depth > 1 else 3):
+            a = rng() * math.tau
+            spread = rng.range(0.35, 0.9)
+            d = (direction[0] + math.cos(a) * spread,
+                 direction[1] + math.sin(a) * spread,
+                 direction[2] + rng.range(0.05, 0.5))
+            m = math.sqrt(sum(c * c for c in d)) or 1.0
+            limb(p1, (d[0] / m, d[1] / m, d[2] / m),
+                 length * rng.range(0.55, 0.76), radius * 0.64, depth - 1)
+
+    base_h = height * rng.range(0.28, 0.42)
+    wood.add_tube((0, 0, 0), (0, 0, base_h), trunk_r, trunk_r * 0.78, 9)
+    for _ in range(3):
+        a = rng() * math.tau
+        d = (math.cos(a) * 0.42, math.sin(a) * 0.42, 1.0)
+        m = math.sqrt(sum(c * c for c in d))
+        limb((0, 0, base_h), (d[0] / m, d[1] / m, d[2] / m),
+             height * rng.range(0.20, 0.30), trunk_r * 0.74, 4)
+
+    bark_mat = mats.birch_bark() if white_bark else mats.bark()
+    wood_obj = wood.to_object(f"broadleaf_wood_{seed}", bark_mat, col)
+    fol_obj = foliage.to_object(f"broadleaf_leaves_{seed}", mats.leaves(), col)
+    for o in (wood_obj, fol_obj):
+        o.hide_render = True
+        o.hide_viewport = True
+    return wood_obj, fol_obj
+
+
+def _leaf_cards(mb, p, rng, count=14, radius=0.75):
+    for _ in range(count):
+        a = rng() * math.tau
+        r = radius * rng() ** 0.5
+        c = (p[0] + math.cos(a) * r,
+             p[1] + math.sin(a) * r,
+             p[2] + rng.range(-radius * 0.8, radius * 0.8))
+        yaw = rng() * math.tau
+        tilt = rng.range(-0.9, 0.9)
+        hw = LEAF_CARD[0] * rng.range(0.7, 1.25) * 0.5
+        hh = LEAF_CARD[1] * rng.range(0.7, 1.25) * 0.5
+        ca, sa = math.cos(yaw), math.sin(yaw)
+        ux, uy, uz = ca * hw, sa * hw, 0.0
+        vx, vy, vz = -sa * hh * math.cos(tilt), ca * hh * math.cos(tilt), math.sin(tilt) * hh
+        mb.add_quad(
+            (c[0] - ux - vx, c[1] - uy - vy, c[2] - uz - vz),
+            (c[0] + ux - vx, c[1] + uy - vy, c[2] + uz - vz),
+            (c[0] + ux + vx, c[1] + uy + vy, c[2] + uz + vz),
+            (c[0] - ux + vx, c[1] - uy + vy, c[2] - uz + vz),
+        )
+
+
+# ------------------------------------------------------------- understory
+
+
+def _fern(seed: int, col, height=0.9):
+    rng = Rng(seed)
+    mb = MeshBuilder()
+    for f in range(int(rng.range(8, 13))):
+        a = math.tau * f / 10 + rng.range(-0.35, 0.35)
+        length = height * rng.range(0.55, 1.0)
+        lift = height * rng.range(0.4, 0.85)
+        steps = 9
+        prev = (0.0, 0.0, 0.02)
+        for i in range(1, steps + 1):
+            u = i / steps
+            arc = math.sin(u * 1.5) * lift
+            pt = (math.cos(a) * length * u, math.sin(a) * length * u, arc * (1 - u * 0.35))
+            mb.add_tube(prev, pt, 0.009 * (1 - u * 0.7) + 0.001,
+                        0.008 * (1 - u * 0.7) + 0.001, 4, smooth=False, cap=False)
+            w = 0.085 * math.sin(math.pi * min(1.0, u * 1.2)) + 0.012
+            perp = (-math.sin(a), math.cos(a), 0.0)
+            for side in (-1, 1):
+                tp = (pt[0] + perp[0] * w * side, pt[1] + perp[1] * w * side,
+                      pt[2] - 0.012 + rng.range(-0.006, 0.006))
+                mb.add_quad(
+                    (pt[0], pt[1], pt[2] + 0.004),
+                    (pt[0] + (prev[0] - pt[0]) * 0.8, pt[1] + (prev[1] - pt[1]) * 0.8, pt[2]),
+                    (tp[0] + (prev[0] - pt[0]) * 0.5, tp[1] + (prev[1] - pt[1]) * 0.5, tp[2]),
+                    tp,
+                )
+            prev = pt
+    obj = mb.to_object(f"fern_{seed}", mats.undergrowth(), col)
+    obj.hide_render = True
+    obj.hide_viewport = True
+    return obj
+
+
+def _grass_tuft(seed: int, col):
+    rng = Rng(seed)
+    mb = MeshBuilder()
+    for _ in range(int(rng.range(30, 52))):
+        a = rng() * math.tau
+        h = rng.range(0.16, 0.44)
+        bend = rng.range(0.2, 0.7)
+        prev = (rng.range(-0.06, 0.06), rng.range(-0.06, 0.06), 0.0)
+        for i in range(1, 4):
+            u = i / 3
+            pt = (prev[0] + math.cos(a) * h * bend * u * 0.45,
+                  prev[1] + math.sin(a) * h * bend * u * 0.45,
+                  h * u)
+            mb.add_tube(prev, pt, 0.007 * (1 - u) + 0.0009, 0.006 * (1 - u) + 0.0005,
+                        3, smooth=False, cap=False)
+            prev = pt
+    obj = mb.to_object(f"grass_{seed}", mats.undergrowth(), col)
+    obj.hide_render = True
+    obj.hide_viewport = True
+    return obj
+
+
+# ---------------------------------------------------------------- scatter
+
+
+CONIFER_HEIGHTS = (12.0, 16.0, 20.0, 24.0)
+BROADLEAF_HEIGHTS = (7.0, 10.0, 13.0)
+
+
+def build_forest(exclude, density=1.0):
+    col = new_collection("forest")
+    conifers = [_conifer(101 + i * 113, h, col) for i, h in enumerate(CONIFER_HEIGHTS)]
+    broadleaf = [_broadleaf(523 + i * 109, h, col, white_bark=(i % 2 == 0))
+                 for i, h in enumerate(BROADLEAF_HEIGHTS)]
+    ferns = [_fern(s, col) for s in (11, 29)]
+    grasses = [_grass_tuft(s, col) for s in (5, 17)]
+
+    rng = Rng(1337)
+    placed = {}
+
+    def scatter_tree(protos, count, r0, r1, key, sink=0.25, scale=(0.82, 1.18)):
+        n = 0
+        tries = 0
+        target = int(count * density)
+        while n < target and tries < target * 40:
+            tries += 1
+            a = rng() * math.tau
+            r = r0 + math.sqrt(rng()) * (r1 - r0)
+            x, y = math.cos(a) * r, math.sin(a) * r
+            if exclude(x, y):
+                continue
+            wood_proto, fol_proto = protos[int(rng() * len(protos)) % len(protos)]
+            s = rng.range(*scale)
+            loc = (x, y, terrain_height(x, y) - sink)
+            rot = rng() * math.tau
+            sc = (s * rng.range(0.94, 1.06), s * rng.range(0.94, 1.06), s)
+            for proto, tag in ((wood_proto, ""), (fol_proto, "_f")):
+                o = instance(proto, f"{key}{tag}_{n}", loc, rot, sc, col)
+                o.hide_render = False
+                o.hide_viewport = False
+            n += 1
+        placed[key] = n
+
+    def scatter_small(protos, count, r0, r1, s_lo, s_hi, key):
+        n = 0
+        tries = 0
+        target = int(count * density)
+        while n < target and tries < target * 40:
+            tries += 1
+            a = rng() * math.tau
+            r = r0 + math.sqrt(rng()) * (r1 - r0)
+            x, y = math.cos(a) * r, math.sin(a) * r
+            if exclude(x, y):
+                continue
+            s = rng.range(s_lo, s_hi)
+            proto = protos[int(rng() * len(protos)) % len(protos)]
+            o = instance(proto, f"{key}_{n}", (x, y, terrain_height(x, y) - 0.03),
+                         rng() * math.tau,
+                         (s * rng.range(0.85, 1.15), s * rng.range(0.85, 1.15), s), col)
+            o.hide_render = False
+            o.hide_viewport = False
+            n += 1
+        placed[key] = n
+
+    # A real conifer stand is close to closed canopy. Sparse planting is the
+    # single most obvious "this is CG" tell in a forest shot.
+    scatter_tree(conifers, 1500, 13, 145, "conifer")
+    scatter_tree(broadleaf, 750, 14, 132, "broadleaf", sink=0.15)
+    # a young second storey filling the gaps between the mature trunks
+    scatter_tree(conifers, 1200, 12, 95, "sapling", sink=0.1, scale=(0.16, 0.34))
+    scatter_small(ferns, 2800, 9, 78, 0.7, 1.6, "fern")
+    scatter_small(grasses, 4500, 9, 70, 0.7, 1.8, "grass")
+
+    print(f"[flora] {placed}", flush=True)
+    return col
